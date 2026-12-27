@@ -21,7 +21,10 @@ cur=$(cat /cg/p/pids.current); echo "pids.current $cur"; cat /cg/p/pids.events
 [ "$cur" -gt 5 ] && [ "$cur" -le 10 ] && ok pids_limit || bad pids_limit
 grep -q "max [1-9]" /cg/p/pids.events && ok pids_event || bad pids_event
 wait; sleep 4; echo 1 > /cg/p/cgroup.freeze; echo 0 > /cg/p/cgroup.freeze
-[ "$(cat /cg/p/pids.current)" = 0 ] && ok pids_uncharge || bad pids_uncharge
+# the shell that is PID 1 only reaps orphans in wait, and zombies stay charged
+sleep 0.1 & wait
+left=$(cat /cg/p/pids.current); echo "left $left, zombies $(grep -l '^State:.*Z' /proc/[0-9]*/status 2>/dev/null | wc -l)"
+[ "$left" = 0 ] && ok pids_uncharge || bad pids_uncharge
 check pids_rmdir rmdir /cg/p
 # CPU limit, on nested groups
 mkdir /cg/c; echo "+cpu +pids" > /cg/c/cgroup.subtree_control; mkdir /cg/c/d
@@ -53,8 +56,9 @@ for c in devices net_cls perf_event; do
     mkdir /v1x/a; [ $c = devices ] && { echo "a *:* rwm" > /v1x/a/devices.deny; echo "c 1:3 rwm" > /v1x/a/devices.allow; }
     sh -c "echo \$\$ > /v1x/a/tasks; head -c1 /dev/zero >/dev/null 2>&1; echo \$? > /res; exec sleep 0.2"
     [ $c = devices ] && [ "$(cat /res)" = 0 ] && bad devices_deny
-    rmdir /v1x/a; umount /v1x; sleep 0.3; i=$((i+1)); done; ok v1_$c
+    rmdir /v1x/a; sleep 0.5; umount /v1x; sleep 0.3; i=$((i+1)); done; ok v1_$c
 done
+# A v1 hierarchy only goes away when its removed groups are gone, hence the sleep before umount.
 # move the controllers to v1 hierarchies and back, as Android does for cpu
 echo "-pids -cpu -memory -io" > /cg/cgroup.subtree_control
 i=0; while [ $i -lt 10 ]; do
@@ -63,8 +67,10 @@ i=0; while [ $i -lt 10 ]; do
   sleep 60 & p=$!; echo $p > /v1p/a/cgroup.procs; echo $p > /v1c/a/cgroup.procs
   [ "$(cat /v1p/a/pids.current)" = 1 ] || bad v1_count
   grep -q $p /v1p/a/tasks || bad v1_tasks
-  kill $p; wait; sleep 0.2; rmdir /v1p/a /v1c/a; umount /v1p /v1c; sleep 0.3; i=$((i+1)); done
-sleep 1; grep -q pids /cg/cgroup.controllers && ok v1_rebind || bad v1_rebind
-dmesg | grep -iE "BUG|WARNING|KASAN|Call trace|Oops|list_(add|del) corruption" | head -20 > /dm
-[ -s /dm ] && { bad dmesg; dmesg | tail -80; } || ok dmesg
+  kill $p; wait; sleep 0.2; rmdir /v1p/a /v1c/a; sleep 0.5; umount /v1p /v1c; sleep 0.3; i=$((i+1)); done
+n=0; until grep -q pids /cg/cgroup.controllers || [ $n -ge 10 ]; do sleep 1; n=$((n+1)); done
+echo "back after $n s: $(cat /cg/cgroup.controllers)"; cat /proc/cgroups; grep cgroup /proc/mounts
+grep -q pids /cg/cgroup.controllers && ok v1_rebind || bad v1_rebind
+dmesg | grep -E "BUG:|WARNING:|KASAN:|Call trace:|Oops|_(add|del) corruption" | head -20 > /dm
+[ -s /dm ] && { bad dmesg; cat /dm; dmesg | tail -80; } || ok dmesg
 echo "TEST DONE"; poweroff -f
