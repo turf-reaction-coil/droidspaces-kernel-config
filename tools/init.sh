@@ -14,6 +14,7 @@ mount -t cgroup2 c /cg
 grep -q pids /cg/cgroup.controllers && ok pids_controller || bad pids_controller
 grep -q cpu /cg/cgroup.controllers && ok cpu_controller || bad cpu_controller
 echo "+pids +cpu +memory +io" > /cg/cgroup.subtree_control || bad subtree_control
+[ -x /pi_test ] && { /pi_test || bad pi_test; }
 # process limit
 mkdir /cg/p; echo 10 > /cg/p/pids.max
 sh -c 'echo $$ > /cg/p/cgroup.procs; i=0; while [ $i -lt 30 ]; do sleep 4 & i=$((i+1)); done; sleep 1' 2>/dev/null &
