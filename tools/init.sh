@@ -4,6 +4,7 @@
 export PATH=/bin
 mkdir -p /proc /sys /dev /cg /v1p /v1c
 mount -t proc p /proc; mount -t sysfs s /sys; mount -t devtmpfs d /dev
+[ -c /dev/null ] || { echo "FAIL no /dev/null"; poweroff -f; }
 ok() { echo "OK $1"; }
 bad() { echo "FAIL $1"; }
 check() { n=$1; shift; if "$@"; then ok "$n"; else bad "$n"; fi; }

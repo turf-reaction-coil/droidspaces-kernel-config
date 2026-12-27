@@ -39,6 +39,7 @@ jobs:
           path: |
             out/vmlinux.symvers
             out/layout.txt
+            out/Image
             out/.config
             boot.log
           include-hidden-files: true
