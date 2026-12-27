@@ -1,0 +1,142 @@
+diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
+index f2e7c6c..11dffbd 100644
+--- a/kernel/sched/fair.c
++++ b/kernel/sched/fair.c
+@@ -4992,7 +4992,7 @@ static bool throttle_cfs_rq(struct cfs_rq *cfs_rq)
+ 		 */
+ 		dequeue = 0;
+ 	} else {
+-		list_add_tail_rcu(&cfs_rq->throttled_list,
++		list_add_tail_rcu(&cfs_rq->removed.throttled_list,
+ 				  &cfs_b->throttled_cfs_rq);
+ 	}
+ 	raw_spin_unlock(&cfs_b->lock);
+@@ -5037,7 +5037,7 @@ static bool throttle_cfs_rq(struct cfs_rq *cfs_rq)
+ 	 * throttled-list.  rq->lock protects completion.
+ 	 */
+ 	cfs_rq->throttled = 1;
+-	cfs_rq->throttled_clock = rq_clock(rq);
++	cfs_rq->removed.throttled_clock = rq_clock(rq);
+ 	return true;
+ }
+ 
+@@ -5055,8 +5055,8 @@ void unthrottle_cfs_rq(struct cfs_rq *cfs_rq)
+ 	update_rq_clock(rq);
+ 
+ 	raw_spin_lock(&cfs_b->lock);
+-	cfs_b->throttled_time += rq_clock(rq) - cfs_rq->throttled_clock;
+-	list_del_rcu(&cfs_rq->throttled_list);
++	cfs_b->throttled_time += rq_clock(rq) - cfs_rq->removed.throttled_clock;
++	list_del_rcu(&cfs_rq->removed.throttled_list);
+ 	raw_spin_unlock(&cfs_b->lock);
+ 
+ 	/* update hierarchical throttle state */
+@@ -5133,7 +5133,7 @@ static void distribute_cfs_runtime(struct cfs_bandwidth *cfs_b)
+ 
+ 	rcu_read_lock();
+ 	list_for_each_entry_rcu(cfs_rq, &cfs_b->throttled_cfs_rq,
+-				throttled_list) {
++				removed.throttled_list) {
+ 		struct rq *rq = rq_of(cfs_rq);
+ 		struct rq_flags rf;
+ 
+@@ -5488,7 +5488,7 @@ void init_cfs_bandwidth(struct cfs_bandwidth *cfs_b)
+ static void init_cfs_rq_runtime(struct cfs_rq *cfs_rq)
+ {
+ 	cfs_rq->runtime_enabled = 0;
+-	INIT_LIST_HEAD(&cfs_rq->throttled_list);
++	INIT_LIST_HEAD(&cfs_rq->removed.throttled_list);
+ }
+ 
+ void start_cfs_bandwidth(struct cfs_bandwidth *cfs_b)
+diff --git a/kernel/sched/sched.h b/kernel/sched/sched.h
+index 88bde2c..aee4b85 100644
+--- a/kernel/sched/sched.h
++++ b/kernel/sched/sched.h
+@@ -363,7 +363,8 @@ struct rt_rq;
+ extern struct list_head task_groups;
+ 
+ struct cfs_bandwidth {
+-#ifdef CONFIG_CFS_BANDWIDTH
++	/* kABI: genksyms keeps seeing the empty struct of the frozen KMI. */
++#if defined(CONFIG_CFS_BANDWIDTH) && !defined(__GENKSYMS__)
+ 	raw_spinlock_t		lock;
+ 	ktime_t			period;
+ 	u64			quota;
+@@ -423,7 +424,10 @@ struct task_group {
+ 	struct autogroup	*autogroup;
+ #endif
+ 
++	/* kABI: the real, non-empty member lives at the end of this struct. */
++#if !defined(CONFIG_CFS_BANDWIDTH) || defined(__GENKSYMS__)
+ 	struct cfs_bandwidth	cfs_bandwidth;
++#endif
+ 
+ #ifdef CONFIG_UCLAMP_TASK_GROUP
+ 	/* The two decimal precision [%] value requested from user-space */
+@@ -442,6 +446,14 @@ struct task_group {
+ 	ANDROID_KABI_RESERVE(2);
+ 	ANDROID_KABI_RESERVE(3);
+ 	ANDROID_KABI_RESERVE(4);
++
++	/*
++	 * kABI: task groups are only ever allocated by the core scheduler, so
++	 * growing the tail moves nothing that a vendor module can see.
++	 */
++#if defined(CONFIG_CFS_BANDWIDTH) && !defined(__GENKSYMS__)
++	struct cfs_bandwidth	cfs_bandwidth;
++#endif
+ };
+ 
+ #ifdef CONFIG_FAIR_GROUP_SCHED
+@@ -569,6 +581,11 @@ struct cfs_rq {
+ 		unsigned long	load_avg;
+ 		unsigned long	util_avg;
+ 		unsigned long	runnable_avg;
++#if defined(CONFIG_CFS_BANDWIDTH) && !defined(__GENKSYMS__)
++		/* kABI: uses the cacheline padding at the end of this struct */
++		u64			throttled_clock;
++		struct list_head	throttled_list;
++#endif
+ 	} removed;
+ 
+ #ifdef CONFIG_FAIR_GROUP_SCHED
+@@ -603,22 +620,31 @@ struct cfs_rq {
+ 	struct list_head	leaf_cfs_rq_list;
+ 	struct task_group	*tg;	/* group that "owns" this runqueue */
+ 
+-#ifdef CONFIG_CFS_BANDWIDTH
+-	int			runtime_enabled;
+-	s64			runtime_remaining;
++	ANDROID_VENDOR_DATA_ARRAY(1, 16);
+ 
+-	u64			throttled_clock;
++	/*
++	 * kABI: struct cfs_rq is embedded at the start of struct rq, so it must
++	 * not grow. These fields fit in its cacheline tail padding and the
++	 * remaining ones sit in the padding of ->removed.
++	 */
++#if defined(CONFIG_CFS_BANDWIDTH) && !defined(__GENKSYMS__)
++	s64			runtime_remaining;
+ 	u64			throttled_clock_pelt;
+ 	u64			throttled_clock_pelt_time;
++	int			runtime_enabled;
+ 	int			throttled;
+ 	int			throttle_count;
+-	struct list_head	throttled_list;
+ #endif /* CONFIG_CFS_BANDWIDTH */
+-
+-	ANDROID_VENDOR_DATA_ARRAY(1, 16);
+ #endif /* CONFIG_FAIR_GROUP_SCHED */
+ };
+ 
++#if defined(CONFIG_CFS_BANDWIDTH) && !defined(__GENKSYMS__)
++/* Fail the build instead of shipping a kernel that vendor modules reject. */
++static_assert(sizeof_field(struct cfs_rq, removed) == SMP_CACHE_BYTES);
++static_assert(ALIGN(offsetofend(struct cfs_rq, android_vendor_data1),
++		    SMP_CACHE_BYTES) == sizeof(struct cfs_rq));
++#endif
++
+ static inline int rt_bandwidth_enabled(void)
+ {
+ 	return sysctl_sched_rt_runtime >= 0;

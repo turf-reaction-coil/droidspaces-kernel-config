@@ -1,0 +1,10 @@
+abkSchema=1
+abkType=feature
+id=droidspaces_limits
+name=Droidspaces CPU and process limits
+version=1.0.0
+versionCode=100
+priority=60
+description=CFS_BANDWIDTH and CGROUP_PIDS for GKI android12-5.10 without changing the module ABI
+abkTargets=gki
+abkKernels=5.10
