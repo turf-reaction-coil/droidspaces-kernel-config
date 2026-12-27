@@ -9,7 +9,6 @@ Tambahan untuk ABK supaya semua cek di Droidspaces tercentang di kernel GKI andr
   modul bawaan HP ditolak atau rusak. Asalnya dari
   [Goldzxcbug/Droidspaces_Kernel_patch](https://github.com/Goldzxcbug/Droidspaces_Kernel_patch), buatan OneFeiFan.
   Alamat repo ini dipakai sebagai input `nyasu_modules` di ABK.
-- `own/5.10/`: patch pembanding yang lebih kecil, hanya batas CPU dan batas proses. Tidak ikut dipakai ABK.
 - `tools/`: uji otomatis. Kernel stok dan kernel yang sudah dipatch dibandingkan (CRC semua simbol dan posisi
   anggota struct), lalu kernel dipasang di QEMU untuk menguji kedua batas itu.
 

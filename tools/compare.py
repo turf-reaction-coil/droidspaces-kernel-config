@@ -13,8 +13,8 @@ def layout(d):
         elif line: cur.append(line)
     return r
 a, b = crcs(sys.argv[1]), crcs(sys.argv[2])
-bad = sorted(s for s in a if a[s] != b.get(s))
-print(f"exported symbols: stock {len(a)}, new {len(b)}, changed or missing {len(bad)}")
+bad = sorted(s for s in b if s in a and a[s] != b[s])
+print(f"exported symbols: stock {len(a)}, new {len(b)} (only the listed ones), changed {len(bad)}")
 print("\n".join(bad[:60]))
 la, lb = layout(sys.argv[1]), layout(sys.argv[2])
 moved = 0

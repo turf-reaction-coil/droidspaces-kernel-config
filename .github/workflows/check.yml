@@ -1,7 +1,7 @@
 name: Check patches
 on:
   push:
-    paths: ["patches/**", "own/**", "tools/**", ".github/workflows/check.yml"]
+    paths: ["patches/**", "tools/**", ".github/workflows/check.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,8 +16,6 @@ jobs:
           - {name: stock, args: stock}
           - {name: patches, args: patches}
           - {name: patches-kasan, args: patches kasan}
-          - {name: own, args: own}
-          - {name: own-kasan, args: own kasan}
     steps:
       - uses: actions/checkout@v4
         with: {path: config}
@@ -48,12 +46,8 @@ jobs:
     needs: build
     if: always()
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        dir: [patches, own]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: {path: art}
-      - run: python3 tools/compare.py art/stock/out art/${{ matrix.dir }}/out
+      - run: python3 tools/compare.py art/stock/out art/patches/out
