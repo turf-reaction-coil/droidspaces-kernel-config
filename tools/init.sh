@@ -45,6 +45,16 @@ i=0; while [ $i -lt 120 ]; do
   [ $((i%3)) = 0 ] && { echo "-pids" > /cg/cgroup.subtree_control; echo "+pids" > /cg/cgroup.subtree_control; }
   echo $p > /cg/cgroup.procs; kill $p; rmdir /cg/s$i/x /cg/s$i || bad stress_$i
   i=$((i+1)); done 2>/tmp.err; wait; ok stress
+# the other added controllers, when this kernel has them
+for c in devices net_cls perf_event; do
+  grep -q "^$c" /proc/cgroups || continue
+  mkdir -p /v1x; i=0; while [ $i -lt 5 ]; do
+    mount -t cgroup -o $c none /v1x || { bad v1_$c; break; }
+    mkdir /v1x/a; [ $c = devices ] && { echo "a *:* rwm" > /v1x/a/devices.deny; echo "c 1:3 rwm" > /v1x/a/devices.allow; }
+    sh -c "echo \$\$ > /v1x/a/tasks; head -c1 /dev/zero >/dev/null 2>&1; echo \$? > /res; exec sleep 0.2"
+    [ $c = devices ] && [ "$(cat /res)" = 0 ] && bad devices_deny
+    rmdir /v1x/a; umount /v1x; sleep 0.3; i=$((i+1)); done; ok v1_$c
+done
 # move the controllers to v1 hierarchies and back, as Android does for cpu
 echo "-pids -cpu -memory -io" > /cg/cgroup.subtree_control
 i=0; while [ $i -lt 10 ]; do

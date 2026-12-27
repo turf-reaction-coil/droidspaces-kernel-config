@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
-# build.sh <stock|patched|kasan>: builds a test kernel from the source tree ./linux
+# build.sh <stock|patches|own> [kasan]: builds a test kernel from the source tree ./linux
 set -euo pipefail
-variant=$1
+variant=$1 kasan=${2:-}
 repo=$(cd "$(dirname "$0")/.." && pwd)
 cd linux
-[ "$variant" = stock ] || for p in "$repo"/patches/5.10/*.patch; do git apply --verbose "$p"; done
+[ "$variant" = stock ] || for p in "$repo/$variant"/5.10/*.patch; do git apply --verbose "$p"; done
 export ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- KCFLAGS=-Wno-error
 make -s gki_defconfig
 # LTO and CFI only cost build time here. The PL011 console is for QEMU.
 ./scripts/config -d LTO_CLANG_FULL -d LTO_CLANG_THIN -e LTO_NONE -d CFI_CLANG \
   -e SERIAL_AMBA_PL011 -e SERIAL_AMBA_PL011_CONSOLE
 if [ "$variant" != stock ]; then ./scripts/config -e CFS_BANDWIDTH -e CGROUP_PIDS; fi
-if [ "$variant" = kasan ]; then
+if [ "$variant" = patches ]; then ./scripts/config -e CGROUP_DEVICE -e CGROUP_PERF -e CGROUP_NET_CLASSID; fi
+if [ -n "$kasan" ]; then
   ./scripts/config -e KASAN -e KASAN_GENERIC -d KASAN_HW_TAGS -d KASAN_SW_TAGS -e DEBUG_LIST -d DEBUG_INFO -d DEBUG_INFO_BTF
 fi
 make -s olddefconfig
@@ -19,5 +20,5 @@ make -s olddefconfig
 make -s -j"$(nproc)" Image
 mkdir -p ../out
 cp .config vmlinux.symvers arch/arm64/boot/Image ../out/
-[ "$variant" = kasan ] || python3 "$repo/tools/layout.py" vmlinux > ../out/layout.txt
+[ -n "$kasan" ] || python3 "$repo/tools/layout.py" vmlinux > ../out/layout.txt
 wc -l ../out/vmlinux.symvers

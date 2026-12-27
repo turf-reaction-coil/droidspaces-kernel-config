@@ -1,7 +1,7 @@
 name: Check patches
 on:
   push:
-    paths: ["patches/**", "tools/**", ".github/workflows/check.yml"]
+    paths: ["patches/**", "own/**", "tools/**", ".github/workflows/check.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -12,15 +12,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [stock, patched, kasan]
+        include:
+          - {name: stock, args: stock}
+          - {name: patches, args: patches}
+          - {name: patches-kasan, args: patches kasan}
+          - {name: own, args: own}
+          - {name: own-kasan, args: own kasan}
     steps:
       - uses: actions/checkout@v4
         with: {path: config}
       - name: Install tools
         run: |
-          sudo dpkg --add-architecture arm64
-          sudo sed -i 's/^deb \(\[[^]]*\] \)\?http/deb [arch=amd64] http/' /etc/apt/sources.list
-          echo "deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports jammy main universe" | sudo tee /etc/apt/sources.list.d/arm64.list
           sudo apt-get update -qq
           sudo apt-get install -y -qq clang-14 lld-14 llvm-14 gcc-aarch64-linux-gnu dwarves qemu-system-arm bison flex bc libssl-dev libelf-dev cpio
           echo /usr/lib/llvm-14/bin >> "$GITHUB_PATH"
@@ -28,14 +30,14 @@ jobs:
         run: |
           git clone -q --depth 1 -b deprecated/android12-5.10-2025-05 https://android.googlesource.com/kernel/common linux
           git -C linux log -1 --format=%H
-      - run: config/tools/build.sh ${{ matrix.variant }}
+      - run: config/tools/build.sh ${{ matrix.args }}
       - name: Boot in QEMU
-        if: matrix.variant != 'stock'
+        if: matrix.name != 'stock'
         run: config/tools/boot-test.sh out/Image
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ${{ matrix.variant }}
+          name: ${{ matrix.name }}
           path: |
             out/vmlinux.symvers
             out/layout.txt
@@ -46,8 +48,12 @@ jobs:
     needs: build
     if: always()
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: [patches, own]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: {path: art}
-      - run: python3 tools/compare.py art/stock/out art/patched/out
+      - run: python3 tools/compare.py art/stock/out art/${{ matrix.dir }}/out

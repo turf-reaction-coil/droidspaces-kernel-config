@@ -2,7 +2,9 @@
 # boot-test.sh <Image>: boots the kernel in QEMU and runs init.sh in it
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); work=$(mktemp -d)
-(cd "$work" && apt-get download busybox-static:arm64 >/dev/null && dpkg-deb -x busybox-static_*arm64.deb deb)
+ports=http://ports.ubuntu.com/ubuntu-ports
+deb=$(curl -fsSL $ports/dists/jammy/main/binary-arm64/Packages.gz | gzip -dc | sed -n 's/^Filename: \(.*busybox-static_.*\)/\1/p' | head -1)
+curl -fsSL -o "$work/busybox.deb" "$ports/$deb" && dpkg-deb -x "$work/busybox.deb" "$work/deb"
 mkdir -p "$work/root/bin"; cp "$(find "$work/deb" -name busybox -type f | head -1)" "$work/root/bin/busybox"
 install -m755 "$here/init.sh" "$work/root/init"; mkdir "$work/root/dev"
 (cd "$work/root" && find . | cpio -o -H newc --quiet | gzip) > "$work/initrd.gz"
